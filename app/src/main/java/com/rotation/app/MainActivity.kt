@@ -74,7 +74,9 @@ class MainActivity : Activity() {
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_DEFAULT
-            setSupportMultipleWindows(false)
+            // Links that try to open a new tab are caught in onCreateWindow and sent to Brave.
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
             userAgentString = "$userAgentString RotationApp/1.0"
         }
         web.addJavascriptInterface(Bridge(), "RotationApp")
@@ -89,6 +91,31 @@ class MainActivity : Activity() {
         }
 
         web.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+                // A throwaway WebView catches the address of the new tab, hands it to Brave, and is never shown.
+                val catcher = WebView(this@MainActivity)
+                catcher.webViewClient = object : WebViewClient() {
+                    private var done = false
+                    private fun send(u: Uri?) {
+                        if (done || u == null || u.toString() == "about:blank") return
+                        done = true
+                        openOutside(u)
+                        catcher.post { catcher.destroy() }
+                    }
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        send(request.url)
+                        return true
+                    }
+                    override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                        send(url?.let { Uri.parse(it) })
+                    }
+                }
+                val transport = resultMsg.obj as WebView.WebViewTransport
+                transport.webView = catcher
+                resultMsg.sendToTarget()
+                return true
+            }
+
             override fun onShowFileChooser(
                 view: WebView,
                 callback: ValueCallback<Array<Uri>>,
@@ -114,8 +141,9 @@ class MainActivity : Activity() {
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(HOME)
     }
 
-    /** YouTube and other outside links open in Brave (ad-free), or the default browser if Brave isn't installed. */
+    /** YouTube and other outside links always open in Brave (ad-free), or the default browser if Brave isn't installed. */
     private fun openOutside(url: Uri) {
+        if (!braveInstalled()) toast("Install Brave for ad-free playback. Opening in your browser for now.")
         val brave = Intent(Intent.ACTION_VIEW, url).setPackage("com.brave.browser").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             startActivity(brave)
@@ -179,6 +207,13 @@ class MainActivity : Activity() {
         runOnUiThread {
             web.evaluateJavascript("window.__rotationCmd && window.__rotationCmd('$cmd')", null)
         }
+    }
+
+    private fun braveInstalled(): Boolean = try {
+        packageManager.getPackageInfo("com.brave.browser", 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
     }
 
     private fun askNotificationPermission() {
