@@ -15,6 +15,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -82,6 +83,11 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "RotationApp")
 
         web.webViewClient = object : WebViewClient() {
+            // Built-in ad blocker (like Brave Shields): ad and tracker requests get an empty answer,
+            // so YouTube plays inside Rotation without ads.
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (AdBlock.blocks(request.url)) AdBlock.empty() else null
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
                 if (url.host == homeHost) return false
