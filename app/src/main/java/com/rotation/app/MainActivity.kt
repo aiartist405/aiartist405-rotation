@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     }
 
     private lateinit var web: WebView
+    private var pageReady = false
+    private var pendingCmd: String? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val homeHost: String = Uri.parse(HOME).host ?: ""
 
@@ -83,6 +85,13 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "RotationApp")
 
         web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (pageReady) return
+                pageReady = true
+                // Let the app load its library and player before acting on a widget tap.
+                view.postDelayed({ runPending() }, 1500)
+            }
+
             // Built-in ad blocker (like Brave Shields): ad and tracker requests get an empty answer,
             // so YouTube plays inside Rotation without ads.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -144,7 +153,26 @@ class MainActivity : Activity() {
             }
         }
 
+        pendingCmd = intent?.getStringExtra("cmd")
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(HOME)
+        PlayerWidget.refresh(this)
+    }
+
+    /** A widget button was tapped while Rotation was already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("cmd")?.let {
+            pendingCmd = it
+            runPending()
+        }
+    }
+
+    private fun runPending() {
+        val c = pendingCmd ?: return
+        if (!pageReady) return
+        pendingCmd = null
+        sendCommand(c)
     }
 
     /** YouTube and other outside links always open in Brave (ad-free), or the default browser if Brave isn't installed. */
@@ -204,6 +232,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         if (instance === this) instance = null
         PlaybackService.stop(this)
+        PlayerWidget.refresh(this)
         web.destroy()
         super.onDestroy()
     }
@@ -257,5 +286,11 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun isApp(): Boolean = true
+
+        /** Your top playlists, for the home-screen widget. */
+        @JavascriptInterface
+        fun playlists(json: String) {
+            PlayerWidget.savePlaylists(applicationContext, json)
+        }
     }
 }

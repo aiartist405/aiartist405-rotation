@@ -47,6 +47,7 @@ class PlaybackService : Service() {
                 artist = o.optString("artist", "")
                 playing = o.optBoolean("playing", false)
                 val a = o.optString("art", "")
+                val artUrl = o.optString("artUrl", "")
                 if (a.isNotEmpty() && a != artKey) {
                     artKey = a
                     art = try {
@@ -59,6 +60,8 @@ class PlaybackService : Service() {
                     artKey = ""
                     art = null
                 }
+                PlayerWidget.saveNowPlaying(ctx, title, artist, playing, if (a.isNotEmpty()) art else null, artUrl)
+                if (a.isEmpty()) { artKey = ""; curUrl = artUrl; art = if (artUrl.isNotEmpty() && artUrl == extUrl) extBmp else null }
             } catch (e: Exception) {
                 return
             }
@@ -74,7 +77,21 @@ class PlaybackService : Service() {
             }
         }
 
+        /** Cover art the widget downloaded for a YouTube song, so the lock screen shows it too. */
+        private var curUrl = ""
+        private var extUrl = ""
+        private var extBmp: Bitmap? = null
+
+        fun externalArt(url: String, bmp: Bitmap?) {
+            if (bmp == null) return
+            extUrl = url; extBmp = bmp
+            if (artKey.isNotEmpty() || url != curUrl) return
+            art = bmp
+            running?.let { it.refreshSafely() }
+        }
+
         fun stop(ctx: Context) {
+            PlayerWidget.setPlaying(ctx, false)
             running?.let {
                 it.stopForeground(Service.STOP_FOREGROUND_REMOVE)
                 it.stopSelf()
@@ -123,6 +140,7 @@ class PlaybackService : Service() {
             // Show the change straight away; the web app confirms it a moment later.
             if (cmd == "play") playing = true
             if (cmd == "pause") playing = false
+            PlayerWidget.setPlaying(this, playing)
             refresh()
         } else {
             stop(this)
@@ -199,6 +217,10 @@ class PlaybackService : Service() {
         } catch (e: Exception) {
             getSystemService(NotificationManager::class.java).notify(NOTIF_ID, n)
         }
+    }
+
+    fun refreshSafely() {
+        android.os.Handler(mainLooper).post { try { refresh() } catch (e: Exception) { } }
     }
 
     override fun onDestroy() {

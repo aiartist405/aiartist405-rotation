@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Rotation</string>
+    <string name="w_player_label">Rotation player</string>
+    <string name="w_player_desc">Now playing, controls and your playlists</string>
 </resources>
